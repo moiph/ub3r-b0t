@@ -1,5 +1,6 @@
 ﻿using Fluxer.Net;
 using Fluxer.Net.Rest;
+using Fluxer.Net.Voice;
 using Serilog;
 using Serilog.Core;
 using System;
@@ -22,6 +23,8 @@ namespace UB3RB0T
 
         private readonly Timer heartbeatTimer;
         private DateTime lastHeartbeatAck = DateTime.MinValue;
+
+        private readonly AudioManager audioManager = new();
 
         private Dictionary<string, IFluxerCommand> fluxerCommands;
         private readonly Dictionary<IModule, TypeInfo> preProcessModules = [];
@@ -53,6 +56,8 @@ namespace UB3RB0T
             this.client.Gateway.MessageReactionAdded += async (channel, message, reaction) => await this.HandleReactionAdded(channel, message, reaction);
             this.client.Gateway.MemberJoined += async data => await this.HandleMemberJoined(data);
             this.client.Gateway.MemberLeft += async (guild, data) => await this.HandleMemberLeft(guild, data);
+            
+            this.client.Gateway.VoiceStateChanged += async (before, after) => await this.HandleVoiceStateChanged(before, after);
 
             this.client.Gateway.Ready += async data => 
             {
@@ -67,6 +72,8 @@ namespace UB3RB0T
 
             this.client.Gateway.HeartbeatAck += this.HeartbeatAck;
 
+            this.client.Voice = new FluxerVoiceClient(this.client);
+
             this.heartbeatTimer = new Timer(HeartBeatTimerAsync, null, 60000, 60000 * 5);
 
             // TODO: config driven
@@ -74,6 +81,8 @@ namespace UB3RB0T
             {
                 { "admin", new FluxerAdminCommand() },
                 { "debug", new FluxerDebugCommand() },
+                { "voice", new FluxerVoiceJoinCommand() },
+                { "dvoice", new FluxerVoiceLeaveCommand() }
             };
 
             // TODO: config driven
@@ -103,6 +112,7 @@ namespace UB3RB0T
             {
                 ServerCount = guilds?.Count ?? 0,
                 ChannelCount = 0,
+                VoiceChannelCount = this.client.Gateway.CurrentMembers.Count(m => m.Value.VoiceStates.Count > 0),
             };
 
             return heartbeatData;
@@ -377,7 +387,8 @@ namespace UB3RB0T
                 var messageData = BotMessageData.Create(message, settings, guildId);
                 var context = new FluxerBotContext(this.client, messageData)
                 {
-                    ReactionUser = reactionUser
+                    ReactionUser = reactionUser,
+                    AudioManager = this.audioManager,
                 };
 
                 foreach (var (module, typeInfo) in this.preProcessModules)
@@ -438,6 +449,10 @@ namespace UB3RB0T
                         if (!string.IsNullOrEmpty(response?.Text) || response?.Embed != null)
                         {
                             await this.RespondAsync(messageData, response.Text);
+                            commandHandled = true;
+                        }
+                        else if (response?.IsHandled == true)
+                        {
                             commandHandled = true;
                         }
                     }
@@ -518,6 +533,75 @@ namespace UB3RB0T
             catch (Exception ex)
             {
                 Log.Warning(ex, $"Error in HandleMessageDeleted");
+            }
+        }
+
+        private async Task HandleVoiceStateChanged(SocketVoiceState? voiceStateBefore, SocketVoiceState voiceStateAfter)
+        {
+            var guild = voiceStateBefore?.Guild ?? voiceStateAfter.Guild;
+            var member = voiceStateBefore?.Member ?? voiceStateAfter.Member;
+            if (guild != null && member != null)
+            { 
+                if (!member.User.IsBot)
+                {
+                    var botVoiceStates = voiceStateAfter.Guild?.CurrentMember.VoiceStates;
+                    if (botVoiceStates != null && botVoiceStates.Count > 0)
+                    {
+                        if (voiceStateAfter.Channel != null && botVoiceStates.Any(c => c.Value.ChannelId == voiceStateAfter.ChannelId) && voiceStateBefore?.Channel != voiceStateAfter.Channel)
+                        {
+                            // wait a moment to account for possible connection delay.
+                            await Task.Delay(1000);
+                            await this.audioManager.SendAudioAsync(member.GuildId, member.Id, VoicePhraseType.UserJoin);
+                        }
+                        else if (voiceStateBefore?.Channel != null && botVoiceStates.Any(c => c.Value.ChannelId == voiceStateBefore.ChannelId) && voiceStateBefore.Channel != voiceStateAfter.Channel)
+                        {
+                            await this.audioManager.SendAudioAsync(member.GuildId, member.Id, VoicePhraseType.UserLeave);
+                        }
+                    }
+                }
+
+                // mod logging
+                var settings = SettingsConfig.GetSettings(guild.Id);
+                if (settings.Mod_LogId != 0)
+                {
+                    var channel = guild.GetChannel(settings.Mod_LogId);
+                    if (channel != null)
+                    {
+                        var canSendMessages = guild.CurrentMember.GetPermissions(channel).SendMessages;
+                        if (canSendMessages)
+                        {
+                            var msg = string.Empty;
+
+                            if (settings.HasFlag(ModOptions.Mod_LogUserLeaveVoice) && voiceStateBefore?.ChannelId != null && voiceStateBefore.ChannelId != voiceStateAfter.ChannelId)
+                            {
+                                msg = $"{member.Mention} ({member}) left voice channel <#{voiceStateBefore.ChannelId}>";
+                            }
+
+                            if (settings.HasFlag(ModOptions.Mod_LogUserJoinVoice) && voiceStateAfter.ChannelId != null && voiceStateAfter.ChannelId != voiceStateBefore?.ChannelId)
+                            {
+                                if (string.IsNullOrEmpty(msg))
+                                {
+                                    msg = $"{member.Mention} ({member}) joined voice channel <#{voiceStateAfter.ChannelId}>";
+                                }
+                                else
+                                {
+                                    msg += $" and joined voice channel <#{voiceStateAfter.ChannelId}>";
+                                }
+                            }
+
+                            var allowedMentions = new AllowedMentionsRequest { Users = [] };
+                            await channel.SendMessageAsync(msg, allowedMentions: allowedMentions);
+                        }
+                        else
+                        {
+                            Log.Verbose($"[guild: {voiceStateAfter.GuildId}] User voice state change, missing permissions to send mod log");
+                        }
+                    }
+                    else
+                    {
+                        Log.Verbose($"[guild: {voiceStateAfter.GuildId}] User voice state change, mod log channel id {settings.Mod_LogId} not found");
+                    }
+                }
             }
         }
 

@@ -15,23 +15,45 @@
 
         internal readonly SemaphoreSlim streamLock = new SemaphoreSlim(1, 1);
 
-        public Dictionary<ulong, AudioUserState> Users { get; } = new Dictionary<ulong, AudioUserState>();
+        public Dictionary<ulong, AudioUserState> Users { get; } = [];
         public ulong GuildId { get; set; }
-        public IVoiceChannel? VoiceChannel { get; set; }
-        public IAudioClient? AudioClient { get; set; }
+        public BotType BotType { get; set; }
+        public IVoiceChannel? DiscordVoiceChannel { get; set; }
+        public IAudioClient? DiscordAudioClient { get; set; }
+        public Fluxer.Net.SocketVoiceChannel? FluxerVoiceChannel { get; set; }
+        public Fluxer.Net.IAudioClient? FluxerAudioClient { get; set; }
         public Stream? Stream { get; set; }
         public bool SentJoinGreeting { get; set; }
         public bool AllowReconnect { get; set; }
         public DateTime DisconnectedTime { get; set; }
 
+        public bool IsConnected => this.BotType == BotType.Discord ? 
+            this.DiscordAudioClient?.ConnectionState == ConnectionState.Connected : 
+            this.FluxerAudioClient?.IsConnected == true;
+
         public async Task<int> GetUserCountAsync()
         {
-            if (this.VoiceChannel == null)
+            if (this.BotType == BotType.Discord)
             {
-                return 0;
+                if (this.DiscordVoiceChannel == null)
+                {
+                    return 0;
+                }
+
+                return (await this.DiscordVoiceChannel.GetUsersAsync().FlattenAsync()).Count(u => !u.IsBot);
             }
 
-            return (await this.VoiceChannel.GetUsersAsync().FlattenAsync()).Count();
+            if (this.BotType == BotType.Fluxer)
+            {
+                if (this.FluxerVoiceChannel == null)
+                {
+                    return 0;
+                }
+
+                return this.FluxerVoiceChannel.VoiceStates.Count(v => v.Value?.Member?.User.IsBot == false);
+            }
+
+            return 0;
         }
 
         public void Dispose()
@@ -53,7 +75,8 @@
                 // Seems to be an issue in Discord.Net.WebSockets.DefaultWebSocketClient.DisconnectAsync on disposing SemaphoreSlim;
                 // need to investigate further.
                 // this.AudioClient?.Dispose();
-                this.AudioClient?.StopAsync();
+                this.DiscordAudioClient?.StopAsync();
+                this.FluxerAudioClient?.DisposeAsync();
                 this.streamLock.Release();
                 this.streamLock.Dispose();
             }

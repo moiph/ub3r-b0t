@@ -429,13 +429,13 @@ namespace UB3RB0T
                         // wait a moment to account for possible connection delay.
                         await Task.Delay(1000);
 
-                        await this.audioManager.SendAudioAsync(guildUser, afterState.VoiceChannel, VoicePhraseType.UserJoin);
+                        await this.audioManager.SendAudioAsync(guildUser.Guild.Id, guildUser.Id, VoicePhraseType.UserJoin);
                     }
                     else if (beforeState.VoiceChannel != null && beforeState.VoiceChannel != afterState.VoiceChannel && beforeState.VoiceChannel == botGuildUser.VoiceChannel)
                     {
                         if (beforeState.VoiceChannel.ConnectedUsers?.Count > 1)
                         {
-                            await this.audioManager.SendAudioAsync(guildUser, beforeState.VoiceChannel, VoicePhraseType.UserLeave);
+                            await this.audioManager.SendAudioAsync(guildUser.Guild.Id, guildUser.Id, VoicePhraseType.UserLeave);
                         }
                     }
                 }

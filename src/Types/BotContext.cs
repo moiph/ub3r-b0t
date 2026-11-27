@@ -16,6 +16,7 @@
         FluxerClient Client { get; }
         Fluxer.Net.IUser? Author { get; }
         public Fluxer.Net.IUser? ReactionUser { get; set; }
+        AudioManager? AudioManager { get; }
     }
 
     public class FluxerBotContext : IFluxerBotContext
@@ -31,7 +32,7 @@
         public Fluxer.Net.IUser? Author => this.MessageData.FluxerMessageData?.Author;
         public BotApi? BotApi { get; set; }
         public Fluxer.Net.IUser? ReactionUser { get; set; }
-
+        public AudioManager? AudioManager { get; set; }
     }
 
     public class BotContext

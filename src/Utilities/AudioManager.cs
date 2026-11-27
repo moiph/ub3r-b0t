@@ -15,8 +15,8 @@
 
     public class AudioManager : IDisposable
     {
-        private readonly ConcurrentDictionary<ulong, AudioInstance> audioInstances = new ConcurrentDictionary<ulong, AudioInstance>();
-        private readonly ConcurrentDictionary<string, byte[]> audioBytes = new ConcurrentDictionary<string, byte[]>();
+        private readonly ConcurrentDictionary<ulong, AudioInstance> audioInstances = new();
+        private readonly ConcurrentDictionary<string, byte[]> audioBytes = new();
         private bool isMonitoring;
 
         public async Task<bool> JoinAudioAsync(IVoiceChannel voiceChannel, bool allowReconnect)
@@ -33,22 +33,64 @@
             return false;
         }
 
+        public async Task<bool> JoinAudioAsync(Fluxer.Net.SocketVoiceChannel voiceChannel, bool allowReconnect)
+        {
+            var currentUser = voiceChannel.Guild.CurrentMember;
+            if (!audioInstances.TryGetValue(voiceChannel.Guild.Id, out _) || currentUser.VoiceStates == null)
+            {
+                await this.CreateAudioInstance(voiceChannel, allowReconnect);
+                Log.Information($"{{Indicator}} Joined voice channel for {voiceChannel.Guild.Id}", "[audio]");
+                return true;
+            }
+
+            Log.Information($"{{Indicator}} Already in a voice channel for {voiceChannel.Guild.Id}", "[audio]");
+            return false;
+        }
+
         private async Task<AudioInstance> CreateAudioInstance(IVoiceChannel voiceChannel, bool allowReconnect)
         {
             var audioInstance = new AudioInstance
             {
                 GuildId = voiceChannel.GuildId,
-                VoiceChannel = voiceChannel,
+                DiscordVoiceChannel = voiceChannel,
                 AllowReconnect = allowReconnect,
+                BotType = BotType.Discord,
             };
-            
-            audioInstances[voiceChannel.GuildId] = audioInstance;
-            audioInstance.AudioClient = await voiceChannel.ConnectAsync(selfDeaf: true);
-            audioInstance.Stream = audioInstance.AudioClient.CreatePCMStream(AudioApplication.Voice, null, 400);
 
-            if (audioInstance.AudioClient.ConnectionState == ConnectionState.Connected && audioInstance.Stream.CanWrite)
+            return await this.CreateAudioInstance(audioInstance, allowReconnect);
+        }
+
+        private async Task<AudioInstance> CreateAudioInstance(Fluxer.Net.SocketVoiceChannel voiceChannel, bool allowReconnect)
+        {
+            var audioInstance = new AudioInstance
             {
-                if (await audioInstance.GetUserCountAsync() > 1)
+                GuildId = voiceChannel.Guild.Id,
+                FluxerVoiceChannel = voiceChannel,
+                AllowReconnect = allowReconnect,
+                BotType = BotType.Fluxer,
+            };
+
+            return await this.CreateAudioInstance(audioInstance, allowReconnect);
+        }
+
+        private async Task<AudioInstance> CreateAudioInstance(AudioInstance audioInstance, bool allowReconnect)
+        {
+
+            audioInstances[audioInstance.GuildId] = audioInstance;
+            if (audioInstance.BotType == BotType.Discord && audioInstance.DiscordVoiceChannel != null)
+            {
+                audioInstance.DiscordAudioClient = await audioInstance.DiscordVoiceChannel.ConnectAsync(selfDeaf: true);
+                audioInstance.Stream = audioInstance.DiscordAudioClient.CreatePCMStream(AudioApplication.Voice, null, 400);
+            }
+            else if (audioInstance.BotType == BotType.Fluxer && audioInstance.FluxerVoiceChannel != null)
+            {
+                audioInstance.FluxerAudioClient = await audioInstance.FluxerVoiceChannel.ConnectAsync(selfDeaf: true);
+                audioInstance.Stream = audioInstance.FluxerAudioClient.CreatePcmStream();
+            }
+
+            if (audioInstance.IsConnected && audioInstance.Stream?.CanWrite == true)
+            {
+                if (await audioInstance.GetUserCountAsync() > 0)
                 {
                     await this.SendAudioAsync(audioInstance, BotConfig.Instance.GetVoiceFileNames(VoicePhraseType.BotJoin).Random());
                 }
@@ -56,28 +98,31 @@
                 audioInstance.SentJoinGreeting = true;
             }
 
-            audioInstance.AudioClient.Connected += async () =>
+            if (audioInstance.BotType == BotType.Discord && audioInstance.DiscordAudioClient != null)
             {
-                Log.Information("{Indicator} Connected to audio, creating stream", "[audio]");
-                audioInstance.Stream = audioInstance.AudioClient.CreatePCMStream(AudioApplication.Voice, null, 400);
-
-                if (!audioInstance.SentJoinGreeting)
+                audioInstance.DiscordAudioClient.Connected += async () =>
                 {
-                    await this.SendAudioAsync(audioInstance, BotConfig.Instance.GetVoiceFileNames(VoicePhraseType.BotJoin).Random());
-                    audioInstance.SentJoinGreeting = true;
-                }
-            };
+                    Log.Information("{Indicator} Connected to audio, creating stream", "[audio]");
+                    audioInstance.Stream = audioInstance.DiscordAudioClient.CreatePCMStream(AudioApplication.Voice, null, 400);
 
-            audioInstance.AudioClient.Disconnected += async ex =>
-            {
-                Log.Warning(ex, $"{{Indicator}} Disconnected on {voiceChannel.GuildId}", "[audio]");
+                    if (!audioInstance.SentJoinGreeting)
+                    {
+                        await this.SendAudioAsync(audioInstance, BotConfig.Instance.GetVoiceFileNames(VoicePhraseType.BotJoin).Random());
+                        audioInstance.SentJoinGreeting = true;
+                    }
+                };
 
-                if (audioInstance.AllowReconnect)
+                audioInstance.DiscordAudioClient.Disconnected += async ex =>
                 {
-                    audioInstance.DisconnectedTime = DateTime.UtcNow;
-                    Log.Information(ex, $"{{Indicator}} Requesting reconnect on {voiceChannel.GuildId}", "[audio]");
-                }
-            };
+                    Log.Warning(ex, $"{{Indicator}} Disconnected on {audioInstance.DiscordVoiceChannel?.GuildId}", "[audio]");
+
+                    if (audioInstance.AllowReconnect)
+                    {
+                        audioInstance.DisconnectedTime = DateTime.UtcNow;
+                        Log.Information(ex, $"{{Indicator}} Requesting reconnect on {audioInstance.DiscordVoiceChannel?.GuildId}", "[audio]");
+                    }
+                };
+            }
 
             return audioInstance;
         }
@@ -122,39 +167,31 @@
             }
         }
 
-        public async Task SendAudioAsync(IGuildUser guildUser, IVoiceChannel voiceChannel, VoicePhraseType voicePhraseType)
+        public async Task SendAudioAsync(ulong guildId, ulong userId, VoicePhraseType voicePhraseType)
         {
-            if (voiceChannel is IGuildChannel guildChannel)
+            if (audioInstances.TryGetValue(guildId, out AudioInstance? audioInstance))
             {
-                var botGuildUser = await guildChannel.Guild.GetCurrentUserAsync();
-
-                if (voiceChannel != null && botGuildUser.VoiceChannel == voiceChannel)
+                string[] voiceFileNames;
+                if (voicePhraseType == VoicePhraseType.UserJoin)
                 {
-                    if (audioInstances.TryGetValue(voiceChannel.GuildId, out AudioInstance? audioInstance))
+                    // if it's a first time rejoin, let's make it special
+                    voiceFileNames = BotConfig.Instance.GetVoiceFileNames(VoicePhraseType.UserJoin);
+                    if (!audioInstance.Users.ContainsKey(userId))
                     {
-                        string[] voiceFileNames;
-                        if (voicePhraseType == VoicePhraseType.UserJoin)
-                        {
-                            // if it's a first time rejoin, let's make it special
-                            voiceFileNames = BotConfig.Instance.GetVoiceFileNames(VoicePhraseType.UserJoin);
-                            if (!audioInstance.Users.ContainsKey(guildUser.Id))
-                            {
-                                audioInstance.Users[guildUser.Id] = AudioUserState.SeenOnce;
-                            }
-                            else if (audioInstance.Users[guildUser.Id] == AudioUserState.SeenOnce)
-                            {
-                                audioInstance.Users[guildUser.Id] = AudioUserState.SeenMultiple;
-                                voiceFileNames = BotConfig.Instance.GetVoiceFileNames(VoicePhraseType.UserRejoin);
-                            }
-                        }
-                        else
-                        {
-                            voiceFileNames = BotConfig.Instance.GetVoiceFileNames(VoicePhraseType.UserLeave);
-                        }
-
-                        await this.SendAudioAsync(audioInstance, voiceFileNames.Random());
+                        audioInstance.Users[userId] = AudioUserState.SeenOnce;
+                    }
+                    else if (audioInstance.Users[userId] == AudioUserState.SeenOnce)
+                    {
+                        audioInstance.Users[userId] = AudioUserState.SeenMultiple;
+                        voiceFileNames = BotConfig.Instance.GetVoiceFileNames(VoicePhraseType.UserRejoin);
                     }
                 }
+                else
+                {
+                    voiceFileNames = BotConfig.Instance.GetVoiceFileNames(VoicePhraseType.UserLeave);
+                }
+
+                await this.SendAudioAsync(audioInstance, voiceFileNames.Random());
             }
         }
 
@@ -188,7 +225,7 @@
                         foreach (ulong guildId in reconnects)
                         {
                             // verify connection state; reset disconnected time if already reconnected
-                            if (audioInstances[guildId].AudioClient?.ConnectionState == ConnectionState.Connected)
+                            if (audioInstances[guildId].DiscordAudioClient?.ConnectionState == ConnectionState.Connected)
                             {
                                 Log.Information($"{{Indicator}} Skipped reconnecting audio for {guildId}; already connected", "[audio]");
                                 audioInstances[guildId].DisconnectedTime = DateTime.MinValue;
@@ -201,7 +238,7 @@
                                     audioInstances.TryRemove(guildId, out var audioInstance);
                                     if (audioInstance != null)
                                     {
-                                        var voiceChannel = audioInstance.VoiceChannel;
+                                        var voiceChannel = audioInstance.DiscordVoiceChannel;
                                         audioInstance.Dispose();
 
                                         if (voiceChannel != null)

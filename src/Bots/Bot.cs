@@ -584,7 +584,36 @@ namespace UB3RB0T
 
         protected void TrackEvent(string eventName, Dictionary<string, string>? properties = null)
         {
+            if (this.Config.ApiEndpoint != null &&
+                (eventName == "commandProcessed" || eventName == "slashCommandProcessed") &&
+                properties != null &&
+                properties.TryGetValue("server", out var server) &&
+                properties.TryGetValue("command", out var command) &&
+                CommandsConfig.Instance.Commands.TryGetValue(command, out var mappedCommand))
+            {
+                var data = new
+                {
+                    server,
+                    command = mappedCommand,
+                    platform = this.BotType.ToString(),
+                };
+
+                _ = this.SendCommandUsageAsync(data);
+            }
+
             this.DogStats?.Increment(eventName, tags: this.GetDogStatsTags(properties));
+        }
+
+        private async Task SendCommandUsageAsync(object data)
+        {
+            try
+            {
+                await new Uri($"{this.Config.ApiEndpoint}/command-usage").PostJsonAsync(data);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Failed to send command usage data to API endpoint");
+            }
         }
 
         private string[] GetDogStatsTags(Dictionary<string, string>? properties)
