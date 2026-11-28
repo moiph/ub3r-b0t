@@ -108,6 +108,24 @@ namespace UB3RB0T
             return first.Equals(second, StringComparison.OrdinalIgnoreCase);
         }
 
+        public static string EscapeMarkdown(this string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return text;
+            }
+
+            var sb = new StringBuilder(text)
+                .Replace("\\", "\\\\")
+                .Replace("*", "\\*")
+                .Replace("_", "\\_")
+                .Replace("~", "\\~")
+                .Replace("`", "\\`")
+                .Replace("|", "\\|")
+                .Replace(">", "\\>");
+            return sb.ToString();
+        }
+
         public static string ReplaceMulti(this string s, string[] oldValues, string newValue)
         {
             var sb = new StringBuilder(s);
@@ -281,6 +299,11 @@ namespace UB3RB0T
                     Text = embedData.Footer,
                     IconUrl = embedData.FooterIconUrl,
                 };
+            }
+
+            if (embedData.Timestamp.HasValue && embedData.Timestamp != DateTimeOffset.MinValue)
+            {
+                embed.Timestamp = embedData.Timestamp.Value;
             }
 
             if (embedData.EmbedFields != null)

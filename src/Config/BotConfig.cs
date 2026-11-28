@@ -66,7 +66,8 @@
         public string? CertStoreName { get; set; }
         public string? CertThumbprint { get; set; }
 
-        public LogEventLevel LogEventLevel { get; set; } = LogEventLevel.Warning;
+        public LogEventLevel LogEventLevel { get; set; } = LogEventLevel.Debug;
+        public LogEventLevel LibraryLogEventLevel { get; set; } = LogEventLevel.Debug;
 
         // Whether or not to log outgoing messages
         public bool LogOutgoing { get; set; }

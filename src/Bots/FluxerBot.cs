@@ -3,6 +3,7 @@ using Fluxer.Net.Rest;
 using Fluxer.Net.Voice;
 using Serilog;
 using Serilog.Core;
+using Serilog.Events;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -18,6 +19,11 @@ namespace UB3RB0T
 {
     public class FluxerBot : Bot
     {
+        private sealed class LoggerForwardingSink(ILogger logger) : ILogEventSink
+        {
+            public void Emit(LogEvent logEvent) => logger.Write(logEvent);
+        }
+
         public readonly FluxerClient client;
         private readonly MessageCache<ulong, ulong> botResponsesCache = new();
 
@@ -32,10 +38,20 @@ namespace UB3RB0T
 
         public FluxerBot(int shard, int totalShards) : base(shard, totalShards)
         {
+            var levelSwitch = new LoggingLevelSwitch
+            {
+                MinimumLevel = BotConfig.Instance.LibraryLogEventLevel
+            };
+
+            var fluxerLogger = new LoggerConfiguration()
+                .MinimumLevel.ControlledBy(levelSwitch)
+                .WriteTo.Sink(new LoggerForwardingSink(Log.Logger))
+                .CreateLogger();
+
             var fluxerConfig = new FluxerConfig
             {
-                RestSerilog = Log.Logger as Logger,
-                GatewaySerilog = Log.Logger as Logger,
+                RestSerilog = fluxerLogger,
+                GatewaySerilog = fluxerLogger,
             };
 
             if (this.Config.Fluxer == null)
@@ -82,7 +98,9 @@ namespace UB3RB0T
                 { "admin", new FluxerAdminCommand() },
                 { "debug", new FluxerDebugCommand() },
                 { "voice", new FluxerVoiceJoinCommand() },
-                { "dvoice", new FluxerVoiceLeaveCommand() }
+                { "dvoice", new FluxerVoiceLeaveCommand() },
+                { "qp", new FluxerQuickPollCommand() },
+                { "quickpoll", new FluxerQuickPollCommand() },
             };
 
             // TODO: config driven

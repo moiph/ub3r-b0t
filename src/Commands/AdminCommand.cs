@@ -6,11 +6,6 @@
     using System.Net.Http;
     using System.Threading.Tasks;
 
-    public interface ICommand
-    {
-        Task<CommandResponse?> Process(IBotContext context);
-    }
-
     public abstract class AdminCommand : ICommand
     {
         private static readonly HttpClient httpClient = new();

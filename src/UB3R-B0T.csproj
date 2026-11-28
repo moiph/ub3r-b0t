@@ -16,8 +16,8 @@
     <UpdateAssemblyInfoVersion>False</UpdateAssemblyInfoVersion>
     <AssemblyVersionSettings>IncrementOnDemand.IncrementOnDemand.DateStamp.Increment</AssemblyVersionSettings>
     <Version>4.7.0</Version>
-    <AssemblyVersion>4.7.2611.4</AssemblyVersion>
-    <FileVersion>4.7.2611.4</FileVersion>
+    <AssemblyVersion>4.7.2611.6</AssemblyVersion>
+    <FileVersion>4.7.2611.6</FileVersion>
     <StartupObject></StartupObject>
     <Nullable>enable</Nullable>
   </PropertyGroup>
@@ -57,6 +57,7 @@
     <PackageReference Include="Flurl.Http" Version="4.0.2" />
     <PackageReference Include="Fluxer.Net" Version="4.3.4" />
     <PackageReference Include="Fluxer.Net.Voice" Version="4.3.4" />
+    <PackageReference Include="Meziantou.Framework.TextDiff" Version="3.0.7" />
     <PackageReference Include="Microsoft.ApplicationInsights" Version="2.23.0" />
     <PackageReference Include="Serilog" Version="4.4.0" />
     <PackageReference Include="Serilog.Sinks.Console" Version="6.1.1" />

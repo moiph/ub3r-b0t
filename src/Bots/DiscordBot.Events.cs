@@ -4,6 +4,7 @@ namespace UB3RB0T
     using Discord;
     using Discord.Net;
     using Discord.WebSocket;
+    using Meziantou.Framework;
     using Serilog;
     using System;
     using System.Collections.Generic;
@@ -11,6 +12,7 @@ namespace UB3RB0T
     using System.Linq;
     using System.Net;
     using System.Reflection;
+    using System.Text;
     using System.Text.RegularExpressions;
     using System.Threading.Tasks;
     using UB3RB0T.Commands;
@@ -867,9 +869,32 @@ namespace UB3RB0T
                 {
                     if (messageBefore.HasValue && messageBefore.Value.Content != messageAfter.Content && !string.IsNullOrEmpty(messageBefore.Value.Content) && textChannel != null)
                     {
-                        var beforeContext = messageBefore.Value.Content.Replace("`", "\\`").Replace("> ", ">");
-                        var afterContent = messageAfter.Content.Replace("`", "\\`").Replace("> ", ">");
-                        string editText = $"**{messageAfter.Author.Mention} ({messageAfter.Author})** modified in {textChannel.Mention}:\n> {beforeContext}\nto\n> {afterContent}";
+                        var textDiff = TextDiff.ComputeDiff(
+                            messageBefore.Value.Content,
+                            messageAfter.Content,
+                            new TextDiffOptions
+                            {
+                                Chunker = TextChunker.Words,
+                            });
+
+                        var diffResult = new StringBuilder();
+                        foreach (var entry in textDiff.Entries)
+                        {
+                            if (entry.Operation == TextDiffOperation.Equal || string.IsNullOrWhiteSpace(entry.Text))
+                            {
+                                diffResult.Append(entry.Text.EscapeMarkdown());
+                            }
+                            else if (entry.Operation == TextDiffOperation.Delete)
+                            {
+                                diffResult.Append($"~~{entry.Text.EscapeMarkdown()}~~");
+                            }
+                            else if (entry.Operation == TextDiffOperation.Insert)
+                            {
+                                diffResult.Append($"**{entry.Text.EscapeMarkdown()}**");
+                            }
+                        }
+
+                        string editText = $"**{messageAfter.Author.Mention} ({messageAfter.Author})** modified in {textChannel.Mention}:\n {diffResult}";
                         await modLogChannel.SendMessageAsync(editText.SubstringUpTo(Discord.DiscordConfig.MaxMessageSize), allowedMentions: AllowedMentions.None);
                     }
                 }
