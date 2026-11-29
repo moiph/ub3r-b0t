@@ -18,6 +18,7 @@
         Bluesky = 1 << 9,
         Birthday = 1 << 10,
         YouTube = 1 << 11,
+        Mastodon = 1 << 12,
     }
 
     public enum SubType
