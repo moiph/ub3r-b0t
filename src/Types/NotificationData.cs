@@ -19,6 +19,7 @@
         Birthday = 1 << 10,
         YouTube = 1 << 11,
         Mastodon = 1 << 12,
+        Reddit = 1 << 13,
     }
 
     public enum SubType
