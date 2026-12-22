@@ -72,7 +72,8 @@ namespace UB3RB0T
             this.client.Gateway.MessageReactionAdded += async (channel, message, reaction) => await this.HandleReactionAdded(channel, message, reaction);
             this.client.Gateway.MemberJoined += async data => await this.HandleMemberJoined(data);
             this.client.Gateway.MemberLeft += async (guild, data) => await this.HandleMemberLeft(guild, data);
-            
+            this.client.Gateway.GuildJoined += async data => await this.HandleGuildJoined(data);
+
             this.client.Gateway.VoiceStateChanged += async (before, after) => await this.HandleVoiceStateChanged(before, after);
 
             this.client.Gateway.Ready += async data => 
@@ -141,6 +142,55 @@ namespace UB3RB0T
             if (messageData.FluxerMessageData != null)
             {
                 await this.RespondAsync(messageData.FluxerMessageData, text);
+            }
+        }
+
+        private async Task HandleGuildJoined(SocketGuild guild)
+        {
+            Log.Information($"Fluxer bot joined guild {guild.Id}");
+            this.TrackEvent("serverJoin");
+
+            var defaultChannel = guild.DefaultChannel();
+
+            // if it's a bot farm, bail out.
+            await guild.DownloadMembersAsync();
+
+            var botCount = guild.Members.Count(u => u.Value.User.IsBot);
+            var botRatio = (double)botCount / guild.MemberCount;
+
+            if (botCount > 30 && botRatio > .5)
+            {
+                Log.Warning($"Auto bailed on a bot farm: {guild.Name} (#{guild.Id})");
+
+                if (defaultChannel != null)
+                {
+                    await defaultChannel.SendMessageAsync("https://tenor.com/view/im-out-hands-up-exit-gif-14678218");
+                    Log.Information($"Sent snark to bot farm {guild.Id}");
+                }
+                else
+                {
+                    Log.Warning($"Unable to send message to default channel for bot farm {guild.Id}");
+                }
+
+                await guild.LeaveAsync();
+                return;
+            }
+
+            if (defaultChannel != null)
+            {
+                await defaultChannel.SendMessageAsync($"(HELLO, I AM UB3R-B0T! .help for info. <@#{guild.OwnerId}> you're the kickass owner -- you can use .admin to configure some stuff. By using me you agree to these terms: https://ub3r-b0t.com/terms)");
+            }
+
+            if (this.BotApi != null)
+            {
+                try
+                {
+                    await this.BotApi.IssueRequestAsync(new BotMessageData(BotType.Fluxer) { Content = ".prune restore", Prefix = ".", Server = guild.Id.ToString() });
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, $"Error calling prune restore command");
+                }
             }
         }
 
@@ -367,13 +417,116 @@ namespace UB3RB0T
                 }
 
                 ulong? guildId = 0;
-                if (message is SocketMessage socketMessage)
+                var socketMessage = message as SocketMessage;
+                if (socketMessage != null)
                 {
                     guildId = socketMessage.Guild?.Id;
                 }
                 else
                 {
                     guildId = this.client.Gateway.GetChannel(message.ChannelId)?.GuildId;
+                }
+
+                var guild = guildId != null ? this.client.Gateway.GetGuild(guildId.Value) : null;
+
+                var settings = new Settings
+                {
+                    FunResponsesEnabled = true,
+                    AutoTitlesEnabled = true,
+                    PreferEmbeds = true,
+                };
+
+                if (guildId != null)
+                {
+                    settings = SettingsConfig.GetSettings(guildId.Value);
+                }
+
+                // check if this channel is a bot tarp. TODO: move this into a new module
+                if (guild != null &&
+                    reactionEmote == null && // ignore reaction processing
+                    socketMessage != null && socketMessage.Channel is SocketTextChannel guildChannel &&
+                    settings.BotTarpId == guildChannel.Id &&
+                    socketMessage.Member is SocketGuildMember troublemaker)
+                {
+                    bool actionSuccess = true;
+                    var action = settings.BotTarpAction;
+                    bool exempted = false;
+
+                    try
+                    {
+                        await message.DeleteAsync();
+                    }
+                    catch (Exception ex)
+                    {
+                        actionSuccess = false;
+                        Log.Error(ex, "Failed to delete message in bot tarp channel {channel} on {guild}", guildChannel.Id, guildChannel.GuildId);
+                    }
+
+                    if (troublemaker.GuildPermissions.Administrator)
+                    {
+                        action = "log";
+                        exempted = true;
+                    }
+
+                    try
+                    {
+                        switch (action)
+                        {
+                            case "timeout":
+                                await troublemaker.SetTimeoutAsync(TimeSpan.FromMinutes(1));
+                                break;
+                            case "kick":
+                                await troublemaker.KickAsync("Bot tarp kick");
+                                break;
+                            case "softban":
+                                await guild.BanUserAsync(troublemaker.Id, 1, "Bot tarp softban - will be removed");
+                                await guild.UnbanUserAsync(troublemaker.Id);
+                                break;
+                            case "ban":
+                                await guild.BanUserAsync(troublemaker.Id, 1, "Bot tarp ban");
+                                break;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        actionSuccess = false;
+                        Log.Error(ex, "Failed to perform bot tarp action {action}", action);
+                    }
+
+                    _ = this.SendUsageAsync(new
+                    {
+                        type = "bottarp",
+                        action = actionSuccess ? action : "log",
+                        platform = this.BotType.ToString(),
+                        server = guild.Id.ToString(),
+                        exempted,
+                    });
+
+                    // mod log
+                    if (settings.Mod_LogId != 0 && settings.HasFlag(ModOptions.Mod_BotTarpAction))
+                    {
+                        string exemptedText = exempted ? " (exempted)" : string.Empty;
+                        string failedText = actionSuccess ? string.Empty : " (but the action failed likely due to permissions issues!)";
+                        var bottarpText = $"**{message.Author.Mention} ({message.Author})** triggered a bot tarp action: {settings.BotTarpAction}{exemptedText}{failedText}";
+
+                        var channel = guild.GetChannel(settings.Mod_LogId);
+                        if (channel != null)
+                        {
+                            var canSendMessages = guild.CurrentMember.GetPermissions(channel).SendMessages;
+                            if (canSendMessages)
+                            {
+                                await channel.SendMessageAsync(bottarpText);
+                            }
+                            else
+                            {
+                                Log.Verbose($"[guild: {guildId}] User left, missing permissions to send mod log");
+                            }
+                        }
+                        else
+                        {
+                            Log.Verbose($"[guild: {guildId}] User left, mod log channel id {settings.Mod_LogId} not found");
+                        }
+                    }
                 }
 
                 if (this.Throttler.IsThrottled(message.Author.Id.ToString(), ThrottleType.User))
@@ -389,18 +542,6 @@ namespace UB3RB0T
                 }
 
                 Log.Debug($"Received message from {message.Author} in channel {message.ChannelId} on server {guildId}");
-
-                var settings = new Settings
-                {
-                    FunResponsesEnabled = true,
-                    AutoTitlesEnabled = true,
-                    PreferEmbeds = true,
-                };
-
-                if (guildId != null)
-                {
-                    settings = SettingsConfig.GetSettings(guildId.Value);
-                }
 
                 var messageData = BotMessageData.Create(message, settings, guildId);
                 var context = new FluxerBotContext(this.client, messageData)
@@ -719,6 +860,8 @@ namespace UB3RB0T
                 }
             }
 
+            var embeds = notification.Embed == null ? null : new List<EmbedRequest> { notification.Embed.CreateFluxerEmbed() };
+
             var message = new MessageRequest
             {
                 Content = notification.Text,
@@ -731,7 +874,7 @@ namespace UB3RB0T
             
             if (notification.Channel != null && ulong.TryParse(notification.Channel, out channelId))
             {
-                await this.client.Rest.SendMessageAsync(channelId, message.Content, reference: message.MessageReference);
+                await this.client.Rest.SendMessageAsync(channelId, notification.Embed == null ? message.Content : string.Empty, embeds, reference: message.MessageReference);
             }
 
             return true;

@@ -616,6 +616,21 @@ namespace UB3RB0T
             }
         }
 
+        protected async Task SendUsageAsync(object data)
+        {
+            if (this.Config.ApiEndpoint != null)
+            {
+                try
+                {
+                    await new Uri($"{this.Config.ApiEndpoint}/usage").PostJsonAsync(data);
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "Failed to send usage data to API endpoint");
+                }
+            }
+        }
+
         private string[] GetDogStatsTags(Dictionary<string, string>? properties)
         {
             // set common properties/tags

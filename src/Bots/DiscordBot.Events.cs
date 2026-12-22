@@ -590,6 +590,75 @@ namespace UB3RB0T
 
             this.TrackEvent("messageReceived", props);
 
+            // check if this channel is a bot tarp. TODO: move this into a new module
+            if (message.Channel is SocketGuildChannel guildChannel &&
+                reactionType == null && // ignore reaction processing
+                SettingsConfig.GetSettings(guildChannel.Guild.Id) is Settings settings &&
+                settings.BotTarpId == guildChannel.Id &&
+                message.Author is SocketGuildUser troublemaker)
+            {
+                bool actionSuccess = true;
+                var action = settings.BotTarpAction;
+                bool exempted = false;
+
+                try
+                {
+                    await message.DeleteAsync();
+                }
+                catch (Exception ex)
+                {
+                    actionSuccess = false;
+                    Log.Error(ex, "Failed to delete message in bot tarp channel {channel} on {guild}", guildChannel.Id, guildChannel.Guild.Id);
+                }
+
+                if (troublemaker.GuildPermissions.Administrator)
+                {
+                    action = "log";
+                    exempted = true;
+                }
+
+                try
+                {
+                    switch (action)
+                    {
+                        case "timeout":
+                            await troublemaker.SetTimeOutAsync(TimeSpan.FromMinutes(1));
+                            break;
+                        case "kick":
+                            await troublemaker.KickAsync("Bot tarp kick");
+                            break;
+                        case "softban":
+                            await guildChannel.Guild.AddBanAsync(troublemaker, 1, "Bot tarp softban - will be removed");
+                            await guildChannel.Guild.RemoveBanAsync(troublemaker);
+                            break;
+                        case "ban":
+                            await guildChannel.Guild.AddBanAsync(troublemaker, 1, "Bot tarp ban");
+                            break;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    actionSuccess = false;
+                    Log.Error(ex, "Failed to perform bot tarp action {action}", action);
+                }
+
+                _ = this.SendUsageAsync(new
+                {
+                    type = "bottarp",
+                    action = actionSuccess ? action : "log",
+                    platform = this.BotType.ToString(),
+                    server = guildChannel.Guild.Id.ToString(),
+                    exempted,
+                });
+
+                if (settings.HasFlag(ModOptions.Mod_BotTarpAction) && this.Client.GetChannel(settings.Mod_LogId) is ITextChannel modLogChannel && modLogChannel.GetCurrentUserPermissions().SendMessages)
+                {
+                    string exemptedText = exempted ? " (exempted)" : string.Empty;
+                    string failedText = actionSuccess ? string.Empty : " (but the action failed likely due to permissions issues!)";
+                    this.BatchSendMessageAsync(modLogChannel, $"**{message.Author.Mention} ({message.Author})** triggered a bot tarp action: {settings.BotTarpAction}{exemptedText}{failedText}", ModOptions.Mod_BotTarpAction);
+                }
+            }
+
             // Ignore other bots unless it's an allowed webhook
             // Always ignore bot reactions
             var webhookUser = message.Author as IWebhookUser;

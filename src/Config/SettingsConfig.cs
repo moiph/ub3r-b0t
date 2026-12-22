@@ -83,6 +83,7 @@
         Mod_LogUserJoinVoice = 128,
         Mod_LogUserLeaveVoice = 256,
         Mod_LogUserTimeout = 512,
+        Mod_BotTarpAction = 1024,
     }
 
     public class CustomCommand
@@ -133,6 +134,8 @@
         public bool Mod_ImgLimit { get; set; }
         public ulong Mod_LogId { get; set; }
         public ModOptions Mod_LogOptions { get; set; }
+        public ulong BotTarpId { get; set; }
+        public string BotTarpAction { get; set; } = string.Empty;
         public bool DebugMode { get; set; }
 
         public ulong RoleAddEmoteId { get; set; }

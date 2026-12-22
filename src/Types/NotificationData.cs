@@ -27,6 +27,7 @@
         Shutdown,
         Reply,
         Restart,
+        BotTarp,
     }
 
     public class NotificationData

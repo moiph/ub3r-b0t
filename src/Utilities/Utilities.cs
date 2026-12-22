@@ -5,7 +5,6 @@ namespace UB3RB0T
     using Discord.Net;
     using Discord.WebSocket;
     using Flurl.Http;
-    using Fluxer.Net.Rest;
     using Microsoft.AspNetCore.WebUtilities;
     using Newtonsoft.Json;
     using Serilog;
@@ -21,9 +20,9 @@ namespace UB3RB0T
     using System.Threading.Tasks;
     using FluxerEmbed = Fluxer.Net.Rest.EmbedRequest;
     using FluxerEmbedAuthor = Fluxer.Net.Rest.EmbedAuthorRequest;
+    using FluxerEmbedField = Fluxer.Net.Rest.EmbedFieldRequest;
     using FluxerEmbedFooter = Fluxer.Net.Rest.EmbedFooterRequest;
     using FluxerEmbedMedia = Fluxer.Net.Rest.EmbedMediaRequest;
-    using FluxerEmbedField = Fluxer.Net.Rest.EmbedFieldRequest;
     using StoatEmbed = StoatSharp.Embed;
     using StoatEmbedBuilder = StoatSharp.EmbedBuilder;
 
@@ -172,7 +171,7 @@ namespace UB3RB0T
                 embedBuilder.Color = new Color(red / 255.0f, green / 255.0f, blue / 255.0f);
             }
 
-            if (!string.IsNullOrEmpty(embedData.Footer))
+            if (!string.IsNullOrEmpty(embedData.Footer) || !string.IsNullOrEmpty(embedData.FooterIconUrl))
             {
                 embedBuilder.Footer = new EmbedFooterBuilder
                 {
@@ -792,6 +791,14 @@ namespace UB3RB0T
             }
 
             return query;
+        }
+
+        public static Fluxer.Net.Channel DefaultChannel(this Fluxer.Net.SocketGuild guild)
+        {
+            return guild.Channels
+            .Where(c => guild.CurrentMember.GetPermissions(c.Value) is var perms && perms.ViewChannel && perms.SendMessages && c.Value.Type is Fluxer.Net.ChannelType.GuildText)
+            .OrderBy(c => c.Value.Position)
+            .FirstOrDefault().Value;
         }
 
         public static bool TryToId(this string value, out ulong result) => ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out result);
