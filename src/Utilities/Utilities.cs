@@ -403,43 +403,69 @@ namespace UB3RB0T
             GroupCollection matchGroups = timerMatch.Groups;
             string reason = matchGroups["reason"].ToString();
 
+            // if no timezone was specified, default to user's timezone (lookup handled in command processing)
+            var tz = matchGroups["tz"].Success ? matchGroups["tz"].ToString() : "User";
+
             var dateTimeString = matchGroups["time"].ToString();
-            if (dateTimeString.Contains(".")) // fix up e.g. +5.5 to +5:30
+            if (dateTimeString.StartsWith("<t:"))
             {
-                var parts = dateTimeString.Split(new[] { '.' });
-                dateTimeString = parts[0];
-                for (var i = 1; i < parts.Length; i++)
+                var timestampString = dateTimeString[3..].Split(':', '>')[0];
+                if (!long.TryParse(timestampString, out var unixTimestamp))
                 {
-                    var time = (float)int.Parse(parts[i]) / 10 * 60;
-                    dateTimeString += $":{time}";
-                }
-            }
-
-            if (matchGroups["date"].Success)
-            {
-                dateTimeString = matchGroups["date"] + " " + dateTimeString;
-            }
-
-            if (DateTime.TryParse(dateTimeString, DateTimeFormatInfo.InvariantInfo, DateTimeStyles.AdjustToUniversal, out DateTime dt))
-            {
-                duration = (long)Math.Ceiling(dt.Subtract(DateTime.UtcNow).TotalSeconds);
-
-                // if duration was negative then set the date for tomorrow.
-                if (duration < 0)
-                {
-                    duration = (long)dt.AddDays(1).Subtract(DateTime.UtcNow).TotalSeconds;
+                    return false;
                 }
 
+                DateTimeOffset timestamp;
+                try
+                {
+                    timestamp = DateTimeOffset.FromUnixTimeSeconds(unixTimestamp);
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    return false;
+                }
+
+                duration = (long)Math.Ceiling((timestamp - DateTimeOffset.UtcNow).TotalSeconds);
                 durationStr = $"{duration}s";
+                dateTimeString = timestamp.ToString("O");
+                tz = "UTC";
+            }
+            else
+            {
+                if (dateTimeString.Contains(".")) // fix up e.g. +5.5 to +5:30
+                {
+                    var parts = dateTimeString.Split(new[] { '.' });
+                    dateTimeString = parts[0];
+                    for (var i = 1; i < parts.Length; i++)
+                    {
+                        var time = (float)int.Parse(parts[i]) / 10 * 60;
+                        dateTimeString += $":{time}";
+                    }
+                }
+
+                if (matchGroups["date"].Success)
+                {
+                    dateTimeString = matchGroups["date"] + " " + dateTimeString;
+                }
+
+                if (DateTime.TryParse(dateTimeString, DateTimeFormatInfo.InvariantInfo, DateTimeStyles.AdjustToUniversal, out DateTime dt))
+                {
+                    duration = (long)Math.Ceiling(dt.Subtract(DateTime.UtcNow).TotalSeconds);
+
+                    // if duration was negative then set the date for tomorrow.
+                    if (duration < 0)
+                    {
+                        duration = (long)dt.AddDays(1).Subtract(DateTime.UtcNow).TotalSeconds;
+                    }
+
+                    durationStr = $"{duration}s";
+                }
             }
 
             if (duration < 10 || duration > TOOLONG)
             {
                 return false;
             }
-
-            // if no timezone was specified, default to user's timezone (lookup handled in command processing)
-            var tz = matchGroups["tz"].Success ? matchGroups["tz"].ToString() : "User";
 
             query = $"timer for:\"{to}\" tz:\"{tz}\" dt:\"{dateTimeString}\" {reason}";
 

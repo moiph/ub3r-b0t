@@ -20,6 +20,7 @@
         YouTube = 1 << 11,
         Mastodon = 1 << 12,
         Reddit = 1 << 13,
+        Steam = 1 << 14,
     }
 
     public enum SubType
