@@ -16,8 +16,8 @@
     <UpdateAssemblyInfoVersion>False</UpdateAssemblyInfoVersion>
     <AssemblyVersionSettings>IncrementOnDemand.IncrementOnDemand.DateStamp.Increment</AssemblyVersionSettings>
     <Version>4.7.0</Version>
-    <AssemblyVersion>4.7.2612.2</AssemblyVersion>
-    <FileVersion>4.7.2612.2</FileVersion>
+    <AssemblyVersion>4.7.2612.3</AssemblyVersion>
+    <FileVersion>4.7.2612.3</FileVersion>
     <StartupObject></StartupObject>
     <Nullable>enable</Nullable>
   </PropertyGroup>

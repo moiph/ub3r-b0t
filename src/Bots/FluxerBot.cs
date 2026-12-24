@@ -847,8 +847,43 @@ namespace UB3RB0T
 
         protected override async Task<bool> SendNotification(NotificationData notification)
         {
+            if (!ulong.TryParse(notification.Server, out var guildId) || this.client.Gateway.GetGuild(guildId) is not SocketGuild guild)
+            {
+                return false;
+            }
+
+            var settings = SettingsConfig.GetSettings(guildId);
+
+            string extraText = string.Empty;
+            string hint = "fix it in the admin panel";
+            ulong.TryParse(notification.Channel, out var channelId);
+
+            // original -> fallback -> default
+            var channelToUse = guild.GetChannel(channelId);
+            if (channelToUse == null || !guild.CurrentMember.GetPermissions(channelToUse).SendMessages)
+            {
+                channelToUse = guild.GetChannel(settings.FallbackId);
+                extraText = $" [Note: the channel configured is missing or inaccessible; {hint}]";
+            }
+
+            if (channelToUse == null || !guild.CurrentMember.GetPermissions(channelToUse).SendMessages)
+            {
+                channelToUse = guild.DefaultChannel();
+                if (settings.FallbackId != 0)
+                {
+                    extraText += $" [Note: the fallback channel is missing or inaccessible]";
+                }
+            }
+
+            // can't access fallback or default channels, abandon all hope
+            if (channelToUse == null)
+            {
+                return true;
+            }
+
             Message? originalMessage = null;
-            if (!string.IsNullOrEmpty(notification.MessageId) && ulong.TryParse(notification.Channel, out var channelId) && ulong.TryParse(notification.MessageId, out var messageId))
+            // only fetch original message if we're able to access the original channel
+            if (channelId == channelToUse.Id && !string.IsNullOrEmpty(notification.MessageId) && ulong.TryParse(notification.MessageId, out var messageId))
             {
                 try
                 {
@@ -864,18 +899,15 @@ namespace UB3RB0T
 
             var message = new MessageRequest
             {
-                Content = notification.Text,
+                Content = $"{notification.Text}{extraText}",
                 MessageReference = originalMessage != null ? new MessageReferenceRequest
                 {
                     MessageId = originalMessage.Id,
                     ChannelId = originalMessage.ChannelId,
                 } : null,
             };
-            
-            if (notification.Channel != null && ulong.TryParse(notification.Channel, out channelId))
-            {
-                await this.client.Rest.SendMessageAsync(channelId, notification.Embed == null ? message.Content : string.Empty, embeds, reference: message.MessageReference);
-            }
+
+            await this.client.Rest.SendMessageAsync(channelToUse.Id, notification.Embed == null ? message.Content : string.Empty, embeds, reference: message.MessageReference);
 
             return true;
         }

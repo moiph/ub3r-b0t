@@ -115,6 +115,7 @@
         public ulong FarewellId { get; set; }
         public ulong VoiceId { get; set; }
         public ulong JoinRoleId { get; set; }
+        public ulong FallbackId { get; set; }
 
         public List<NotificationText> NotificationText = [];
 

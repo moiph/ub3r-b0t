@@ -209,7 +209,9 @@ namespace UB3RB0T
             string extraText = string.Empty;
             var channelToUse = this.Client.GetChannel(Convert.ToUInt64(notification.Channel)) as ITextChannel;
 
-            // if the channel doesn't exist or we don't have send permissions, try to get the default channel instead.
+            var settings = SettingsConfig.GetSettings(notification.Server);
+
+            // if the channel doesn't exist or we don't have send permissions, try to get the fallback and then default channel instead.
             if (!channelToUse?.GetCurrentUserPermissions().SendMessages ?? true)
             {
                 // add some hint text about the misconfigured channel
@@ -228,7 +230,20 @@ namespace UB3RB0T
                     extraText = $" [Note: missing permissions for the channel configured; adjust permissions or {hint}]";
                 }
 
-                channelToUse = await guild.GetDefaultChannelAsync();
+                if (settings.FallbackId != 0)
+                {
+                    channelToUse = this.Client.GetChannel(settings.FallbackId) as ITextChannel;
+
+                    if (channelToUse == null || channelToUse.GetCurrentUserPermissions().SendMessages == false)
+                    {
+                        extraText += $" [Note: the fallback channel is missing or inaccessible]";
+                    }
+                }
+
+                if (channelToUse == null || channelToUse.GetCurrentUserPermissions().SendMessages == false)
+                {
+                    channelToUse = await guild.GetDefaultChannelAsync();
+                }
 
                 // if the default channel couldn't be found or we don't have permissions, then we're SOL.
                 // flag as processed.
@@ -238,7 +253,6 @@ namespace UB3RB0T
                 }
             }
 
-            var settings = SettingsConfig.GetSettings(notification.Server);
             // adjust the notification text to disable discord link parsing, if configured to do so
             if (settings.DisableLinkParsing && notification.Type != NotificationType.Reminder && notification.Text != null)
             {
