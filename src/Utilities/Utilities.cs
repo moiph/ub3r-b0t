@@ -467,7 +467,7 @@ namespace UB3RB0T
                 return false;
             }
 
-            query = $"timer for:\"{to}\" tz:\"{tz}\" dt:\"{dateTimeString}\" {reason}";
+            query = $"timer for:\"{to}\" tz:\"{tz}\" dur:{duration} dt:\"{dateTimeString}\" {reason}";
 
             // if we see a pattern of "on yy/mm/dd" it indicates the user was trying to do an absolute time
             // reminder but parsing broke, so bail out. TODO: error messaging to the user
@@ -650,7 +650,7 @@ namespace UB3RB0T
                 return false;
             }
 
-            query = $"timer for:\"{WebUtility.UrlEncode(to)}\" {durationStr} {reason}";
+            query = $"timer for:\"{WebUtility.UrlEncode(to)}\" dur:{duration} {durationStr} {reason}";
 
             return true;
         }
